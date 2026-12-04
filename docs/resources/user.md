@@ -35,6 +35,20 @@ resource "fusionauth_user" "example" {
 }
 ```
 
+### Write-only Password
+
+With Terraform 1.11 or later, the password can be set with `password_wo` so that it is not stored in the plan or state.
+
+```hcl
+resource "fusionauth_user" "example" {
+  email               = "example@fusionauth.io"
+  password_wo         = var.password
+  password_wo_version = 1
+}
+```
+
+~> **Note:** Terraform cannot detect a change to a write-only argument. To change the password, change `password_wo` and increment `password_wo_version`.
+
 ## Argument Reference
 
 * `application_id` (Optional) An optional Application Id. When this value is provided, it will be used to resolve an application specific email template if you have configured transactional emails such as setup password, email verification and others.
@@ -51,7 +65,9 @@ resource "fusionauth_user" "example" {
 * `middle_name` - (Optional) The User’s middle name.
 * `mobile_phone` - (Optional) The User’s mobile phone number. This is useful is you will be sending push notifications or SMS messages to the User.
 * `parent_email` - (Optional) The email address of the user’s parent or guardian. This field is used to allow a child user to identify their parent so FusionAuth can make a request to the parent to confirm the parent relationship.
-* `password` - (Optional) The User’s plaintext password. This password will be hashed and the provided value will never be stored and cannot be retrieved.
+* `password` - (Optional) The User’s plaintext password. This password will be hashed and the provided value will never be stored and cannot be retrieved. Conflicts with `password_wo`.
+* `password_wo` - (Optional) The User’s plaintext password, as a write-only argument that is not stored in state. It is sent to FusionAuth on create and whenever `password_wo_version` changes. Conflicts with `password`. Requires Terraform 1.11 or later.
+* `password_wo_version` - (Optional) The version of `password_wo`. Required with `password_wo`.
 * `password_change_required` - (Optional) Indicates that the User’s password needs to be changed during their next login attempt.
 * `phone_number` - (Optional) The phone number of the User. The phone number is stored and returned in E.164 canonical format, however a phone number is considered unique regardless of the format. 303-555-1212 is considered equal to +13035551212 so either version of this phone number can be used whenever providing it as input to an API. If phone_number is not provided, then email or username will be required.
 * `preferred_languages` - (Optional) An array of locale strings that give, in order, the User’s preferred languages. These are important for email templates and other localizable text.

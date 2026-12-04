@@ -36,6 +36,8 @@ resource "fusionauth_api_key" "example" {
 
 ~> **Note:** An API key cannot be changed once it is created. Changing `key_wo_version` replaces the API key with one using the current value of `key_wo`. Setting `key_wo_version` on an existing or imported key does not change the key, so `key_wo` must match it.
 
+~> **Note:** Import cannot see the write-only arguments, so importing an API key reads the key into state. The first apply after the import removes it again.
+
 ## Argument Reference
 
 * `description` - (Optional) Description of the key.

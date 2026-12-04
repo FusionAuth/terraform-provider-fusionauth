@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FusionAuth/go-client/pkg/fusionauth"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -640,6 +641,122 @@ resource "fusionauth_user" "test_%[1]s" {
   }
 }
 `, resourceName, methodName, password)
+}
+
+func TestAccFusionauthUser_passwordWriteOnly(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_user.test_%s", resourceName)
+	startPassword, endPassword := "P@ssw0rd-"+randString10(), "P@ssw0rd-"+randString10()
+
+	// Supplied as ephemeral variables, which can only be passed to write-only arguments.
+	t.Setenv("TF_VAR_password_start", startPassword)
+	t.Setenv("TF_VAR_password_end", endPassword)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthUserDestroy,
+		Steps: []resource.TestStep{
+			{
+				// Test resource create
+				Config: testAccUserPasswordWriteOnlyConfig(resourceName, "Start", "password_start", 1),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthUserExists(tfResourcePath),
+					testAccCheckFusionauthUserLogin(tfResourcePath, startPassword, true),
+					resource.TestCheckNoResourceAttr(tfResourcePath, "password_wo"),
+					resource.TestCheckResourceAttr(tfResourcePath, "password_wo_version", "1"),
+					resource.TestCheckNoResourceAttr(tfResourcePath, "password"),
+					testAccCheckNoStateValue(tfResourcePath, startPassword, endPassword),
+				),
+			},
+			{
+				// Test resource update without a version change keeps the password
+				Config: testAccUserPasswordWriteOnlyConfig(resourceName, "End", "password_end", 1),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(tfResourcePath, "first_name", "End"),
+					testAccCheckFusionauthUserLogin(tfResourcePath, startPassword, true),
+					testAccCheckFusionauthUserLogin(tfResourcePath, endPassword, false),
+					testAccCheckNoStateValue(tfResourcePath, startPassword, endPassword),
+				),
+			},
+			{
+				// Test password rotation
+				Config: testAccUserPasswordWriteOnlyConfig(resourceName, "End", "password_end", 2),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthUserLogin(tfResourcePath, endPassword, true),
+					testAccCheckFusionauthUserLogin(tfResourcePath, startPassword, false),
+					resource.TestCheckResourceAttr(tfResourcePath, "password_wo_version", "2"),
+					resource.TestCheckNoResourceAttr(tfResourcePath, "password"),
+					testAccCheckNoStateValue(tfResourcePath, startPassword, endPassword),
+				),
+			},
+			{
+				// Test importing resource into state
+				ResourceName:      tfResourcePath,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateCheck:  testAccCheckNoImportStateValue(startPassword, endPassword),
+				ImportStateVerifyIgnore: []string{
+					// Not returned via RetrieveUser, so can't be imported.
+					"disable_domain_block",
+					"password_wo_version",
+					"send_set_password_email",
+					"send_set_password_identity_type",
+					"skip_verification",
+				},
+			},
+		},
+	})
+}
+
+func testAccUserPasswordWriteOnlyConfig(resourceName, firstName, passwordVar string, version int) string {
+	return fmt.Sprintf(`
+variable "%[3]s" {
+  type      = string
+  ephemeral = true
+}
+
+data "fusionauth_tenant" "default" {
+  name = "Default"
+}
+
+resource "fusionauth_user" "test_%[1]s" {
+  tenant_id           = data.fusionauth_tenant.default.id
+  email               = "password-wo-%[1]s@example.com"
+  first_name          = "%[2]s"
+  password_wo         = var.%[3]s
+  password_wo_version = %[4]d
+  skip_verification   = true
+}
+`, resourceName, firstName, passwordVar, version)
+}
+
+// testAccCheckFusionauthUserLogin logs in with the password held by FusionAuth, for when it is kept
+// out of state.
+func testAccCheckFusionauthUserLogin(resourceName, password string, wantSuccess bool) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", resourceName)
+		}
+
+		faClient := fusionauthClient()
+		faClient.TenantId = rs.Primary.Attributes["tenant_id"]
+		resp, _, err := faClient.Login(fusionauth.LoginRequest{
+			LoginId:  rs.Primary.Attributes["email"],
+			Password: password,
+		})
+		if err != nil {
+			return err
+		}
+
+		success := resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted
+		if success != wantSuccess {
+			return fmt.Errorf("login status = %d, want success %t", resp.StatusCode, wantSuccess)
+		}
+
+		return nil
+	}
 }
 
 // testAccUserResourceConfigBase generates the prerequisite resources required

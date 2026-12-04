@@ -37,6 +37,14 @@ func createUser(_ context.Context, data *schema.ResourceData, i interface{}) dia
 		return diags
 	}
 
+	password, diags := getWriteOnlyString(data, "password_wo")
+	if diags.HasError() {
+		return diags
+	}
+	if password != "" {
+		req.User.Password = password
+	}
+
 	oldTenantID := client.FAClient.TenantId
 	client.FAClient.TenantId = req.User.TenantId
 	defer func() {
@@ -80,6 +88,17 @@ func updateUser(_ context.Context, data *schema.ResourceData, i interface{}) dia
 	req, diags := dataToUserRequest(data)
 	if diags != nil {
 		return diags
+	}
+
+	// Sending the password on every update would change it each time, so only send it when rotated.
+	if data.HasChange("password_wo_version") {
+		password, diags := getWriteOnlyString(data, "password_wo")
+		if diags.HasError() {
+			return diags
+		}
+		if password != "" {
+			req.User.Password = password
+		}
 	}
 
 	resp, faErrs, err := client.FAClient.UpdateUser(data.Id(), req)
