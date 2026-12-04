@@ -66,3 +66,9 @@ func suppressBlockDiffOnly(key string) schema.SchemaDiffSuppressFunc {
 		return k == key+".#" && suppressBlockDiff(k, oldVal, newVal, d)
 	}
 }
+
+// suppressWriteOnlyDiff keeps a write-only value out of the plan, otherwise SDK v2 can't treat an
+// unchanged plan as a no-op and reports empty nested collections as a perpetual diff.
+func suppressWriteOnlyDiff(_, _, _ string, _ *schema.ResourceData) bool {
+	return true
+}

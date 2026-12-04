@@ -481,6 +481,34 @@ resource "fusionauth_tenant" "example" {
 }
 ```
 
+### Write-only Secrets
+
+With Terraform 1.11 or later, the SMTP password and the captcha secret key can be set with `email_password_wo` and `captcha_secret_key_wo` so that they are not stored in the plan or state.
+
+```hcl
+resource "fusionauth_tenant" "example" {
+  name = "Example"
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+  }
+  email_password_wo         = var.smtp_password
+  email_password_wo_version = 1
+
+  captcha_configuration {
+    enabled        = true
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+  }
+  captcha_secret_key_wo         = var.captcha_secret_key
+  captcha_secret_key_wo_version = 1
+}
+```
+
+~> **Note:** Terraform cannot detect a change to a write-only argument. To rotate a secret, change the write-only argument and increment its `_version` argument.
+
 ## Argument Reference
 
 * `name` - (Required) The unique name of the Tenant.
@@ -492,9 +520,11 @@ resource "fusionauth_tenant" "example" {
 * `captcha_configuration` - (Optional)
   * `captcha_method` - (Optional) The type of captcha method to use. This field is required when tenant.captchaConfiguration.enabled is set to true.
   * `enabled` - (Optional) Whether captcha configuration is enabled.
-  * `secret_key` - (Optional) The secret key for this captcha method. This field is required when tenant.captchaConfiguration.enabled is set to true.
+  * `secret_key` - (Optional) The secret key for this captcha method. This field is required when tenant.captchaConfiguration.enabled is set to true. Conflicts with `captcha_secret_key_wo`.
   * `site_key` - (Optional) The site key for this captcha method. This field is required when tenant.captchaConfiguration.enabled is set to true.
   * `threshold` - (Optional) The numeric threshold which separates a passing score from a failing one. This value only applies if using either the Google v3 or HCaptcha Enterprise method, otherwise this value is ignored.
+* `captcha_secret_key_wo` - (Optional) The secret key for this captcha method, as a write-only argument that is not stored in state. It is sent to FusionAuth on every create and update of the tenant. Conflicts with `captcha_configuration.secret_key`. Requires Terraform 1.11 or later.
+* `captcha_secret_key_wo_version` - (Optional) The version of `captcha_secret_key_wo`. Required with `captcha_secret_key_wo`.
 * `client_risk_configuration` - (Optional) Flags to enable or disable specific risk signals that contribute to the composite client risk calculation used by Intelligent MFA. Available since FusionAuth `1.68.0`.
   * `blocklisted_ip` - (Optional) Checks whether the client's IP address appears on a blocklist. Defaults to `true`.
   * `bot_detected` - (Optional) Detects bot interactions with the browser window. Defaults to `true`.
@@ -527,7 +557,7 @@ resource "fusionauth_tenant" "example" {
   * `login_id_in_use_on_update_email_template_id` - (Optional) The Id of the Email Template used to send emails to users when another user attempts to create an account with their login Id.
   * `login_new_device_email_template_id` - (Optional) The Id of the Email Template used to send emails to users when they log in on a new device.
   * `login_suspicious_email_template_id` - (Optional) The Id of the Email Template used to send emails to users when a suspicious login occurs.
-  * `password` - (Optional) An optional password FusionAuth will use to authenticate with the SMTP server.
+  * `password` - (Optional) An optional password FusionAuth will use to authenticate with the SMTP server. Conflicts with `email_password_wo`.
   * `passwordless_email_template_id` - (Optional) The Id of the Passwordless Email Template.
   * `password_reset_success_email_template_id` - (Optional) The Id of the Email Template used to send emails to users when they have completed a 'forgot password' workflow and their password habeen reset.
   * `password_update_email_template_id` - (Optional) The Id of the Email Template used to send emails to users when they have completed a 'forgot password' workflow and their password has been rese
@@ -545,6 +575,8 @@ resource "fusionauth_tenant" "example" {
   * `unverified` - (Optional)
       * `allow_email_change_when_gated` - (Optional) When this value is set to true, the user is allowed to change their email address when they are gated because they haven’t verified their email address.
       * `behavior` - (Optional) The desired behavior during login for a user that does not have a verified email. The possible values are: `Allow` - the user will be allowed to complete login; `Gated` - verification is required before a user can complete login. The use of `Gated` requires a paid plan. Defaults to `Allow`.
+* `email_password_wo` - (Optional) An optional password FusionAuth will use to authenticate with the SMTP server, as a write-only argument that is not stored in state. It is sent to FusionAuth on every create and update of the tenant. Conflicts with `email_configuration.password`. Requires Terraform 1.11 or later.
+* `email_password_wo_version` - (Optional) The version of `email_password_wo`. Required with `email_password_wo`.
 * `event_configuration` - (Optional)
   * `enabled` - (Optional) Whether or not FusionAuth should send these types of events to any configured Webhooks.
   * `event` - (Optional) The event type

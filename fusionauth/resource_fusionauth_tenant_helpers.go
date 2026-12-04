@@ -611,6 +611,11 @@ func buildResourceDataFromTenant(t fusionauth.Tenant, data *schema.ResourceData)
 		additionalHeaders[additionalHeader.Name] = additionalHeader.Value
 	}
 
+	emailPassword := t.EmailConfiguration.Password
+	if data.Get("email_password_wo_version").(int) != 0 {
+		emailPassword = ""
+	}
+
 	err := data.Set("email_configuration", []map[string]interface{}{
 		{
 			"additional_headers": additionalHeaders,
@@ -625,7 +630,7 @@ func buildResourceDataFromTenant(t fusionauth.Tenant, data *schema.ResourceData)
 			"login_id_in_use_on_update_email_template_id": t.EmailConfiguration.LoginIdInUseOnUpdateEmailTemplateId,
 			"login_new_device_email_template_id":          t.EmailConfiguration.LoginNewDeviceEmailTemplateId,
 			"login_suspicious_email_template_id":          t.EmailConfiguration.LoginSuspiciousEmailTemplateId,
-			"password":                                    t.EmailConfiguration.Password,
+			"password":                                    emailPassword,
 			"passwordless_email_template_id":              t.EmailConfiguration.PasswordlessEmailTemplateId,
 			"password_reset_success_email_template_id":    t.EmailConfiguration.PasswordResetSuccessEmailTemplateId,
 			"password_update_email_template_id":           t.EmailConfiguration.PasswordUpdateEmailTemplateId,
@@ -901,11 +906,16 @@ func buildResourceDataFromTenant(t fusionauth.Tenant, data *schema.ResourceData)
 		return diag.Errorf("tenant.password_encryption_configuration: %s", err.Error())
 	}
 
+	captchaSecretKey := t.CaptchaConfiguration.SecretKey
+	if data.Get("captcha_secret_key_wo_version").(int) != 0 {
+		captchaSecretKey = ""
+	}
+
 	err = data.Set("captcha_configuration", []map[string]interface{}{
 		{
 			"enabled":        t.CaptchaConfiguration.Enabled,
 			"captcha_method": t.CaptchaConfiguration.CaptchaMethod,
-			"secret_key":     t.CaptchaConfiguration.SecretKey,
+			"secret_key":     captchaSecretKey,
 			"site_key":       t.CaptchaConfiguration.SiteKey,
 			"threshold":      t.CaptchaConfiguration.Threshold,
 		},

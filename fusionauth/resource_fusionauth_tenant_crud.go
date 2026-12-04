@@ -17,6 +17,9 @@ func createTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	if diags != nil {
 		return diags
 	}
+	if diags := buildTenantWriteOnlySecrets(data, &tenant); diags.HasError() {
+		return diags
+	}
 
 	t := fusionauth.TenantRequest{
 		Tenant:     tenant,
@@ -50,6 +53,28 @@ func createTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	return buildResourceDataFromTenant(resp.Tenant, data)
 }
 
+// buildTenantWriteOnlySecrets sets the write-only secrets on every create and update, because
+// FusionAuth clears them when a tenant update leaves them blank.
+func buildTenantWriteOnlySecrets(data *schema.ResourceData, tenant *fusionauth.Tenant) diag.Diagnostics {
+	password, diags := getWriteOnlyString(data, "email_password_wo")
+	if diags.HasError() {
+		return diags
+	}
+	if password != "" {
+		tenant.EmailConfiguration.Password = password
+	}
+
+	secretKey, diags := getWriteOnlyString(data, "captcha_secret_key_wo")
+	if diags.HasError() {
+		return diags
+	}
+	if secretKey != "" {
+		tenant.CaptchaConfiguration.SecretKey = secretKey
+	}
+
+	return nil
+}
+
 func readTenant(_ context.Context, data *schema.ResourceData, i interface{}) diag.Diagnostics {
 	client := i.(Client)
 	id := data.Id()
@@ -74,6 +99,9 @@ func updateTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	client := i.(Client)
 	tenant, diags := buildTenant(data)
 	if diags != nil {
+		return diags
+	}
+	if diags := buildTenantWriteOnlySecrets(data, &tenant); diags.HasError() {
 		return diags
 	}
 
