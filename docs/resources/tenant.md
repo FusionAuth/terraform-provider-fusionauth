@@ -509,6 +509,8 @@ resource "fusionauth_tenant" "example" {
 
 ~> **Note:** Terraform cannot detect a change to a write-only argument. To rotate a secret, change the write-only argument and increment its `_version` argument.
 
+~> **Note:** Import cannot see the write-only arguments, so importing a tenant reads the SMTP password and the captcha secret key into state. The first apply after the import removes them again.
+
 ## Argument Reference
 
 * `name` - (Required) The unique name of the Tenant.

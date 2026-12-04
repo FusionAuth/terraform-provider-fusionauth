@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,4 +154,42 @@ func TestProvider(t *testing.T) {
 	if err := Provider().InternalValidate(); err != nil {
 		t.Fatalf("Provider().InternalValidate() = %s", err)
 	}
+}
+
+// testAccCheckNoStateValue checks that no attribute of the resource holds any of the values, for
+// secrets that must stay out of state.
+func testAccCheckNoStateValue(resourceName string, values ...string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", resourceName)
+		}
+
+		return checkNoAttributeValue(rs.Primary.Attributes, values)
+	}
+}
+
+// testAccCheckNoImportStateValue is testAccCheckNoStateValue for an import step.
+func testAccCheckNoImportStateValue(values ...string) resource.ImportStateCheckFunc {
+	return func(states []*terraform.InstanceState) error {
+		for _, is := range states {
+			if err := checkNoAttributeValue(is.Attributes, values); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+}
+
+func checkNoAttributeValue(attributes map[string]string, values []string) error {
+	for k, v := range attributes {
+		for _, value := range values {
+			if strings.Contains(v, value) {
+				return fmt.Errorf("attribute %s holds a value that must not be in state", k)
+			}
+		}
+	}
+
+	return nil
 }
