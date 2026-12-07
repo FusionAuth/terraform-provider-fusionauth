@@ -116,6 +116,308 @@ resource "fusionauth_tenant" "test_%[1]s" {
 `, resourceName)
 }
 
+func TestAccFusionauthTenant_secretsWriteOnly(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.test_%s", resourceName)
+	startPassword, endPassword := randString20(), randString20()
+	startSecretKey, endSecretKey := randString20(), randString20()
+	secrets := []string{startPassword, endPassword, startSecretKey, endSecretKey}
+
+	// Supplied as ephemeral variables, which can only be passed to write-only arguments.
+	t.Setenv("TF_VAR_password_start", startPassword)
+	t.Setenv("TF_VAR_password_end", endPassword)
+	t.Setenv("TF_VAR_secret_key_start", startSecretKey)
+	t.Setenv("TF_VAR_secret_key_end", endSecretKey)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				// Test resource create
+				Config: testAccTenantResourceSecretsWriteOnlyConfig(resourceName, "start", "password_start", "secret_key_start", 1),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthTenantExists(tfResourcePath),
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, startPassword, startSecretKey),
+					resource.TestCheckResourceAttr(tfResourcePath, "captcha_configuration.0.enabled", "true"),
+					resource.TestCheckNoResourceAttr(tfResourcePath, "email_password_wo"),
+					resource.TestCheckNoResourceAttr(tfResourcePath, "captcha_secret_key_wo"),
+					resource.TestCheckResourceAttr(tfResourcePath, "email_configuration.0.password", ""),
+					resource.TestCheckResourceAttr(tfResourcePath, "captcha_configuration.0.secret_key", ""),
+					testAccCheckNoStateValue(tfResourcePath, secrets...),
+				),
+			},
+			{
+				// Test resource update without a version change resends the secrets
+				Config: testAccTenantResourceSecretsWriteOnlyConfig(resourceName, "end", "password_start", "secret_key_start", 1),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(tfResourcePath, "name", fmt.Sprintf("test-acc-secrets-wo %s end", resourceName)),
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, startPassword, startSecretKey),
+					testAccCheckNoStateValue(tfResourcePath, secrets...),
+				),
+			},
+			{
+				// Test secret rotation
+				Config: testAccTenantResourceSecretsWriteOnlyConfig(resourceName, "end", "password_end", "secret_key_end", 2),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, endPassword, endSecretKey),
+					resource.TestCheckResourceAttr(tfResourcePath, "email_password_wo_version", "2"),
+					resource.TestCheckResourceAttr(tfResourcePath, "captcha_secret_key_wo_version", "2"),
+					resource.TestCheckResourceAttr(tfResourcePath, "email_configuration.0.password", ""),
+					resource.TestCheckResourceAttr(tfResourcePath, "captcha_configuration.0.secret_key", ""),
+					testAccCheckNoStateValue(tfResourcePath, secrets...),
+				),
+			},
+			{
+				// Test importing resource into state. Import can't see the write-only arguments, so the
+				// secrets are read into state until the next apply.
+				ResourceName:      tfResourcePath,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateVerifyIgnore: []string{
+					"captcha_configuration.0.secret_key",
+					"captcha_secret_key_wo_version",
+					"email_configuration.0.password",
+					"email_password_wo_version",
+				},
+			},
+		},
+	})
+}
+
+func testAccTenantResourceSecretsWriteOnlyConfig(resourceName, name, passwordVar, secretKeyVar string, version int) string {
+	return fmt.Sprintf(`
+variable "%[3]s" {
+  type      = string
+  ephemeral = true
+}
+
+variable "%[4]s" {
+  type      = string
+  ephemeral = true
+}
+
+resource "fusionauth_tenant" "test_%[1]s" {
+  name = "test-acc-secrets-wo %[1]s %[2]s"
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+  }
+  email_password_wo         = var.%[3]s
+  email_password_wo_version = %[5]d
+
+  # Enabled, so the server refuses a create or update that leaves the secret key out.
+  captcha_configuration {
+    enabled        = true
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+  }
+  captcha_secret_key_wo         = var.%[4]s
+  captcha_secret_key_wo_version = %[5]d
+}
+`, resourceName, name, passwordVar, secretKeyVar, version)
+}
+
+// TestAccFusionauthTenant_copyWriteOnlySecrets covers a copy, which takes the source tenant's secrets
+// unless the write-only ones are set afterwards.
+func TestAccFusionauthTenant_copyWriteOnlySecrets(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.copy_%s", resourceName)
+	password, secretKey := randString20(), randString20()
+
+	t.Setenv("TF_VAR_password", password)
+	t.Setenv("TF_VAR_secret_key", secretKey)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, "var.password", "var.secret_key"),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, password, secretKey),
+					testAccCheckNoStateValue(tfResourcePath, password, secretKey),
+				),
+			},
+		},
+	})
+}
+
+// TestAccFusionauthTenant_copyEmptyWriteOnlySecrets covers explicitly empty write-only values on a
+// copy, which must clear the copied secrets rather than keep them.
+func TestAccFusionauthTenant_copyEmptyWriteOnlySecrets(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.copy_%s", resourceName)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, `""`, `""`),
+				Check:  testAccCheckFusionauthTenantSecrets(tfResourcePath, "", ""),
+			},
+		},
+	})
+}
+
+func testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, password, secretKey string) string {
+	return fmt.Sprintf(`
+variable "password" {
+  type      = string
+  ephemeral = true
+  default   = null
+}
+
+variable "secret_key" {
+  type      = string
+  ephemeral = true
+  default   = null
+}
+
+resource "fusionauth_tenant" "source_%[1]s" {
+  name = "test-acc-copy-source %[1]s"
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+    password = "source-password"
+  }
+
+  captcha_configuration {
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+    secret_key     = "source-secret-key"
+  }
+}
+
+resource "fusionauth_tenant" "copy_%[1]s" {
+  name             = "test-acc-copy %[1]s"
+  source_tenant_id = fusionauth_tenant.source_%[1]s.id
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+  }
+  email_password_wo         = %[2]s
+  email_password_wo_version = 1
+
+  captcha_configuration {
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+  }
+  captcha_secret_key_wo         = %[3]s
+  captcha_secret_key_wo_version = 1
+}
+`, resourceName, password, secretKey)
+}
+
+// TestAccFusionauthTenant_outOfBandSecretsKept covers secrets set outside Terraform with ignore_changes,
+// which survive an unrelated update only because Read keeps them in state.
+func TestAccFusionauthTenant_outOfBandSecretsKept(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.test_%s", resourceName)
+	password, secretKey := randString20(), randString20()
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTenantResourceOutOfBandSecretsConfig(resourceName, "start"),
+				Check:  testAccSetFusionauthTenantSecrets(tfResourcePath, password, secretKey),
+			},
+			{
+				// Test an unrelated update keeps the secrets
+				Config: testAccTenantResourceOutOfBandSecretsConfig(resourceName, "end"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(tfResourcePath, "name", fmt.Sprintf("test-acc-secrets-oob %s end", resourceName)),
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, password, secretKey),
+				),
+			},
+		},
+	})
+}
+
+func testAccTenantResourceOutOfBandSecretsConfig(resourceName, name string) string {
+	return fmt.Sprintf(`
+resource "fusionauth_tenant" "test_%[1]s" {
+  name = "test-acc-secrets-oob %[1]s %[2]s"
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+  }
+
+  captcha_configuration {
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+  }
+
+  lifecycle {
+    ignore_changes = [email_configuration[0].password, captcha_configuration[0].secret_key]
+  }
+}
+`, resourceName, name)
+}
+
+// testAccSetFusionauthTenantSecrets sets the secrets directly in FusionAuth, as an admin would in the UI.
+func testAccSetFusionauthTenantSecrets(resourceName, password, secretKey string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", resourceName)
+		}
+
+		faClient := fusionauthClient()
+		tenant, faErrs, err := faClient.RetrieveTenant(rs.Primary.ID)
+		if errs := checkFusionauthErrors(faErrs, err); errs != nil {
+			return errs
+		}
+
+		tenant.Tenant.EmailConfiguration.Password = password
+		tenant.Tenant.CaptchaConfiguration.SecretKey = secretKey
+		_, faErrs, err = faClient.UpdateTenant(rs.Primary.ID, fusionauth.TenantRequest{Tenant: tenant.Tenant})
+
+		return checkFusionauthErrors(faErrs, err)
+	}
+}
+
+// testAccCheckFusionauthTenantSecrets compares the secrets held by FusionAuth, for when they are kept
+// out of state.
+func testAccCheckFusionauthTenantSecrets(resourceName, wantPassword, wantSecretKey string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", resourceName)
+		}
+
+		faClient := fusionauthClient()
+		tenant, faErrs, err := faClient.RetrieveTenant(rs.Primary.ID)
+		if errs := checkFusionauthErrors(faErrs, err); errs != nil {
+			return errs
+		}
+
+		if got := tenant.Tenant.EmailConfiguration.Password; got != wantPassword {
+			return fmt.Errorf("email password = %q, want %q", got, wantPassword)
+		}
+		if got := tenant.Tenant.CaptchaConfiguration.SecretKey; got != wantSecretKey {
+			return fmt.Errorf("captcha secret key = %q, want %q", got, wantSecretKey)
+		}
+
+		return nil
+	}
+}
+
 // TestAccFusionauthTenant_intelligentMFA covers the FusionAuth 1.68.0 Intelligent MFA fields; skips on older servers.
 func TestAccFusionauthTenant_intelligentMFA(t *testing.T) {
 	resourceName := randString10()

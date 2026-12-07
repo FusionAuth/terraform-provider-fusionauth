@@ -37,6 +37,14 @@ func createUser(_ context.Context, data *schema.ResourceData, i interface{}) dia
 		return diags
 	}
 
+	password, diags := getWriteOnlyString(data, "password_wo")
+	if diags.HasError() {
+		return diags
+	}
+	if password != "" {
+		req.User.Password = password
+	}
+
 	oldTenantID := client.FAClient.TenantId
 	client.FAClient.TenantId = req.User.TenantId
 	defer func() {
@@ -80,6 +88,21 @@ func updateUser(_ context.Context, data *schema.ResourceData, i interface{}) dia
 	req, diags := dataToUserRequest(data)
 	if diags != nil {
 		return diags
+	}
+
+	// Sending the password on every update would change it each time, so only send it when rotated.
+	if data.HasChange("password_wo_version") {
+		password, diags := getWriteOnlyString(data, "password_wo")
+		if diags.HasError() {
+			return diags
+		}
+		// Moving an unchanged password over from password would trip the tenant's password history.
+		oldPassword, _ := data.GetChange("password")
+		oldVersion, _ := data.GetChange("password_wo_version")
+		migrated := oldVersion.(int) == 0 && password == oldPassword.(string)
+		if password != "" && !migrated {
+			req.User.Password = password
+		}
 	}
 
 	resp, faErrs, err := client.FAClient.UpdateUser(data.Id(), req)

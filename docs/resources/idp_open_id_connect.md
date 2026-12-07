@@ -55,6 +55,8 @@ resource "fusionauth_idp_open_id_connect" "example" {
 
 ~> **Note:** Terraform cannot detect a change to a write-only argument. To rotate the secret, change `oauth2_client_secret_wo` and increment `oauth2_client_secret_wo_version`.
 
+~> **Note:** Import cannot see the write-only arguments, so importing an identity provider reads the client secret into state. The first apply after the import removes it again.
+
 ## Argument Reference
 
 * `button_text` - (Required) The top-level button text to use on the FusionAuth login page for this Identity Provider.

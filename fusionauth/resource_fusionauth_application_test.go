@@ -295,6 +295,14 @@ resource "fusionauth_application" "test_%[1]s" {
   tenant_id                      = data.fusionauth_tenant.default.id
   oauth_client_secret_wo         = "%[3]s"
   oauth_client_secret_wo_version = %[4]d
+
+  # A partial block, as the omitted collections must not show up as a perpetual diff.
+  oauth_configuration {
+    authorized_redirect_urls = ["https://example.com/callback"]
+    enabled_grants           = ["authorization_code"]
+    scope_handling_policy    = "Strict"
+    unknown_scope_policy     = "Reject"
+  }
 }
 `, resourceName, name, clientSecret, version)
 }

@@ -17,6 +17,9 @@ func createTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	if diags != nil {
 		return diags
 	}
+	if diags := buildTenantWriteOnlySecrets(data, &tenant); diags.HasError() {
+		return diags
+	}
 
 	t := fusionauth.TenantRequest{
 		Tenant:     tenant,
@@ -47,7 +50,49 @@ func createTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	}
 
 	data.SetId(resp.Tenant.Id)
+
+	// A copy takes the source tenant's secrets, so the write-only ones need a follow-up update.
+	if t.SourceTenantId != "" {
+		copied := resp.Tenant
+		if diags := buildTenantWriteOnlySecrets(data, &copied); diags.HasError() {
+			return diags
+		}
+		if copied.EmailConfiguration.Password != resp.Tenant.EmailConfiguration.Password ||
+			copied.CaptchaConfiguration.SecretKey != resp.Tenant.CaptchaConfiguration.SecretKey {
+			resp, faErrs, err = client.FAClient.UpdateTenant(copied.Id, fusionauth.TenantRequest{Tenant: copied})
+			if err != nil {
+				return diag.Errorf("UpdateTenant err: %v", err)
+			}
+			if err := checkResponse(resp.StatusCode, faErrs); err != nil {
+				return diag.FromErr(err)
+			}
+		}
+	}
+
 	return buildResourceDataFromTenant(resp.Tenant, data)
+}
+
+// buildTenantWriteOnlySecrets sets the write-only secrets on every create and update, because
+// FusionAuth clears them when a tenant update leaves them blank.
+func buildTenantWriteOnlySecrets(data *schema.ResourceData, tenant *fusionauth.Tenant) diag.Diagnostics {
+	password, diags := getWriteOnlyString(data, "email_password_wo")
+	if diags.HasError() {
+		return diags
+	}
+	// Decide by the version, so an empty value still replaces a copied secret.
+	if data.Get("email_password_wo_version").(int) != 0 {
+		tenant.EmailConfiguration.Password = password
+	}
+
+	secretKey, diags := getWriteOnlyString(data, "captcha_secret_key_wo")
+	if diags.HasError() {
+		return diags
+	}
+	if data.Get("captcha_secret_key_wo_version").(int) != 0 {
+		tenant.CaptchaConfiguration.SecretKey = secretKey
+	}
+
+	return nil
 }
 
 func readTenant(_ context.Context, data *schema.ResourceData, i interface{}) diag.Diagnostics {
@@ -74,6 +119,9 @@ func updateTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	client := i.(Client)
 	tenant, diags := buildTenant(data)
 	if diags != nil {
+		return diags
+	}
+	if diags := buildTenantWriteOnlySecrets(data, &tenant); diags.HasError() {
 		return diags
 	}
 

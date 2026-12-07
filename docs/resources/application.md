@@ -130,6 +130,8 @@ resource "fusionauth_application" "example" {
 
 ~> **Note:** Terraform cannot detect a change to a write-only argument. To rotate the secret, change `oauth_client_secret_wo` and increment `oauth_client_secret_wo_version`.
 
+~> **Note:** Import cannot see the write-only arguments, so importing an application reads the client secret into state. The first apply after the import removes it again.
+
 ## Argument Reference
 
 * `name` - (Required) The name of the Application.
