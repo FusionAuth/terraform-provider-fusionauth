@@ -79,7 +79,8 @@ func buildTenantWriteOnlySecrets(data *schema.ResourceData, tenant *fusionauth.T
 	if diags.HasError() {
 		return diags
 	}
-	if password != "" {
+	// Decide by the version, so an empty value still replaces a copied secret.
+	if data.Get("email_password_wo_version").(int) != 0 {
 		tenant.EmailConfiguration.Password = password
 	}
 
@@ -87,7 +88,7 @@ func buildTenantWriteOnlySecrets(data *schema.ResourceData, tenant *fusionauth.T
 	if diags.HasError() {
 		return diags
 	}
-	if secretKey != "" {
+	if data.Get("captcha_secret_key_wo_version").(int) != 0 {
 		tenant.CaptchaConfiguration.SecretKey = secretKey
 	}
 

@@ -237,7 +237,7 @@ func TestAccFusionauthTenant_copyWriteOnlySecrets(t *testing.T) {
 		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName),
+				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, "var.password", "var.secret_key"),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckFusionauthTenantSecrets(tfResourcePath, password, secretKey),
 					testAccCheckNoStateValue(tfResourcePath, password, secretKey),
@@ -247,16 +247,37 @@ func TestAccFusionauthTenant_copyWriteOnlySecrets(t *testing.T) {
 	})
 }
 
-func testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName string) string {
+// TestAccFusionauthTenant_copyEmptyWriteOnlySecrets covers explicitly empty write-only values on a
+// copy, which must clear the copied secrets rather than keep them.
+func TestAccFusionauthTenant_copyEmptyWriteOnlySecrets(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.copy_%s", resourceName)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, `""`, `""`),
+				Check:  testAccCheckFusionauthTenantSecrets(tfResourcePath, "", ""),
+			},
+		},
+	})
+}
+
+func testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName, password, secretKey string) string {
 	return fmt.Sprintf(`
 variable "password" {
   type      = string
   ephemeral = true
+  default   = null
 }
 
 variable "secret_key" {
   type      = string
   ephemeral = true
+  default   = null
 }
 
 resource "fusionauth_tenant" "source_%[1]s" {
@@ -285,17 +306,17 @@ resource "fusionauth_tenant" "copy_%[1]s" {
     port     = 587
     username = "smtp-user"
   }
-  email_password_wo         = var.password
+  email_password_wo         = %[2]s
   email_password_wo_version = 1
 
   captcha_configuration {
     captcha_method = "GoogleRecaptchaV3"
     site_key       = "captcha_site_key"
   }
-  captcha_secret_key_wo         = var.secret_key
+  captcha_secret_key_wo         = %[3]s
   captcha_secret_key_wo_version = 1
 }
-`, resourceName)
+`, resourceName, password, secretKey)
 }
 
 // TestAccFusionauthTenant_outOfBandSecretsKept covers secrets set outside Terraform with ignore_changes,
