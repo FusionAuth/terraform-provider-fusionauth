@@ -50,6 +50,25 @@ func createTenant(_ context.Context, data *schema.ResourceData, i interface{}) d
 	}
 
 	data.SetId(resp.Tenant.Id)
+
+	// A copy takes the source tenant's secrets, so the write-only ones need a follow-up update.
+	if t.SourceTenantId != "" {
+		copied := resp.Tenant
+		if diags := buildTenantWriteOnlySecrets(data, &copied); diags.HasError() {
+			return diags
+		}
+		if copied.EmailConfiguration.Password != resp.Tenant.EmailConfiguration.Password ||
+			copied.CaptchaConfiguration.SecretKey != resp.Tenant.CaptchaConfiguration.SecretKey {
+			resp, faErrs, err = client.FAClient.UpdateTenant(copied.Id, fusionauth.TenantRequest{Tenant: copied})
+			if err != nil {
+				return diag.Errorf("UpdateTenant err: %v", err)
+			}
+			if err := checkResponse(resp.StatusCode, faErrs); err != nil {
+				return diag.FromErr(err)
+			}
+		}
+	}
+
 	return buildResourceDataFromTenant(resp.Tenant, data)
 }
 

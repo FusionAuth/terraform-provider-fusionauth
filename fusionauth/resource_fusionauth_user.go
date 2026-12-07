@@ -96,7 +96,11 @@ func updateUser(_ context.Context, data *schema.ResourceData, i interface{}) dia
 		if diags.HasError() {
 			return diags
 		}
-		if password != "" {
+		// Moving an unchanged password over from password would trip the tenant's password history.
+		oldPassword, _ := data.GetChange("password")
+		oldVersion, _ := data.GetChange("password_wo_version")
+		migrated := oldVersion.(int) == 0 && password == oldPassword.(string)
+		if password != "" && !migrated {
 			req.User.Password = password
 		}
 	}

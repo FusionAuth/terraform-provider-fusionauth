@@ -731,6 +731,65 @@ resource "fusionauth_user" "test_%[1]s" {
 `, resourceName, firstName, passwordVar, version)
 }
 
+// TestAccFusionauthUser_passwordWriteOnlyMigration moves a password from password to password_wo
+// unchanged, which must not resubmit it on a tenant that remembers previous passwords.
+func TestAccFusionauthUser_passwordWriteOnlyMigration(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_user.test_%s", resourceName)
+	password := "P@ssw0rd-" + randString10()
+
+	t.Setenv("TF_VAR_password", password)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthUserDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccUserPasswordMigrationConfig(resourceName, fmt.Sprintf(`password = %q`, password)),
+				Check:  testAccCheckFusionauthUserLogin(tfResourcePath, password, true),
+			},
+			{
+				// Test the move to password_wo keeps the password without resubmitting it
+				Config: testAccUserPasswordMigrationConfig(resourceName, `password_wo         = var.password
+  password_wo_version = 1`),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthUserLogin(tfResourcePath, password, true),
+					resource.TestCheckResourceAttr(tfResourcePath, "password", ""),
+					testAccCheckNoStateValue(tfResourcePath, password),
+				),
+			},
+		},
+	})
+}
+
+func testAccUserPasswordMigrationConfig(resourceName, passwordHCL string) string {
+	return fmt.Sprintf(`
+variable "password" {
+  type      = string
+  ephemeral = true
+}
+
+resource "fusionauth_tenant" "test_%[1]s" {
+  name = "test-acc-password-migration %[1]s"
+
+  password_validation_rules {
+    remember_previous_passwords {
+      enabled = true
+      count   = 2
+    }
+  }
+}
+
+resource "fusionauth_user" "test_%[1]s" {
+  tenant_id         = fusionauth_tenant.test_%[1]s.id
+  email             = "password-migration-%[1]s@example.com"
+  skip_verification = true
+  %[2]s
+}
+`, resourceName, passwordHCL)
+}
+
 // testAccCheckFusionauthUserLogin logs in with the password held by FusionAuth, for when it is kept
 // out of state.
 func testAccCheckFusionauthUserLogin(resourceName, password string, wantSuccess bool) resource.TestCheckFunc {

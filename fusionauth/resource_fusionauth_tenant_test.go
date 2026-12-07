@@ -221,6 +221,83 @@ resource "fusionauth_tenant" "test_%[1]s" {
 `, resourceName, name, passwordVar, secretKeyVar, version)
 }
 
+// TestAccFusionauthTenant_copyWriteOnlySecrets covers a copy, which takes the source tenant's secrets
+// unless the write-only ones are set afterwards.
+func TestAccFusionauthTenant_copyWriteOnlySecrets(t *testing.T) {
+	resourceName := randString10()
+	tfResourcePath := fmt.Sprintf("fusionauth_tenant.copy_%s", resourceName)
+	password, secretKey := randString20(), randString20()
+
+	t.Setenv("TF_VAR_password", password)
+	t.Setenv("TF_VAR_secret_key", secretKey)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckFusionauthTenantDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckFusionauthTenantSecrets(tfResourcePath, password, secretKey),
+					testAccCheckNoStateValue(tfResourcePath, password, secretKey),
+				),
+			},
+		},
+	})
+}
+
+func testAccTenantResourceCopyWriteOnlySecretsConfig(resourceName string) string {
+	return fmt.Sprintf(`
+variable "password" {
+  type      = string
+  ephemeral = true
+}
+
+variable "secret_key" {
+  type      = string
+  ephemeral = true
+}
+
+resource "fusionauth_tenant" "source_%[1]s" {
+  name = "test-acc-copy-source %[1]s"
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+    password = "source-password"
+  }
+
+  captcha_configuration {
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+    secret_key     = "source-secret-key"
+  }
+}
+
+resource "fusionauth_tenant" "copy_%[1]s" {
+  name             = "test-acc-copy %[1]s"
+  source_tenant_id = fusionauth_tenant.source_%[1]s.id
+
+  email_configuration {
+    host     = "smtp.example.com"
+    port     = 587
+    username = "smtp-user"
+  }
+  email_password_wo         = var.password
+  email_password_wo_version = 1
+
+  captcha_configuration {
+    captcha_method = "GoogleRecaptchaV3"
+    site_key       = "captcha_site_key"
+  }
+  captcha_secret_key_wo         = var.secret_key
+  captcha_secret_key_wo_version = 1
+}
+`, resourceName)
+}
+
 // TestAccFusionauthTenant_outOfBandSecretsKept covers secrets set outside Terraform with ignore_changes,
 // which survive an unrelated update only because Read keeps them in state.
 func TestAccFusionauthTenant_outOfBandSecretsKept(t *testing.T) {
