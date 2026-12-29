@@ -205,13 +205,13 @@ func resourceSystemConfiguration() *schema.Resource {
 						"trust_policy": {
 							Type:        schema.TypeString,
 							Optional:    true,
-							Description: "This setting is used to resolve the client IP address for use in logging, webhooks, and IP-based access control when an X-Forwarded-For header is provided. Because proxies are free to rewrite the X-Forwarded-For header, an untrusted proxy could write a value that allowed it to bypass IP-based ACLs, or cause an incorrect IP address to be logged or sent to a webhook. Valid values are: `All` or `OnlyConfigured`.",
-							Default:     "All",
+							Computed:    true,
+							Description: "How FusionAuth resolves the client IP address from the `X-Forwarded-For` header. FusionAuth uses the client IP address for IP ACLs, login records, and webhook events. Any client can send an `X-Forwarded-For` header, so a forged value can bypass an IP ACL or put a wrong address in login records and webhook events. Valid values are: `All` or `OnlyConfigured`. When not set, creating or destroying this resource applies the server default (`All` before FusionAuth 1.73.0, `OnlyConfigured` in 1.73.0 and later), and updates keep the current value. If FusionAuth runs behind a proxy, add the proxy addresses to `trusted`. Use `All` only in development.",
 						},
 						"trusted": {
 							Type:        schema.TypeList,
 							Optional:    true,
-							Description: "An array of IP addresses, representing the set of trusted upstream proxies. This value will be accepted but ignored when systemConfiguration.trustedProxyConfiguration.trustPolicy is set to All. Values may be specified as IPv4, or IPv6 format, and ranges of addresses are also accepted in CIDR notation.",
+							Description: "An array of trusted proxy addresses. Write each address in IPv4 or IPv6 format, or write a range in CIDR notation, such as `10.0.0.0/24`. FusionAuth ignores the list when `trust_policy` is `All`.",
 							Elem:        &schema.Schema{Type: schema.TypeString},
 						},
 					},
@@ -660,9 +660,9 @@ func getDefaultSystemConfigurationRequest() fusionauth.SystemConfigurationReques
 				},
 			},
 			ReportTimezone: "America/Denver",
+			// TrustPolicy is omitted so the server applies its own default (OnlyConfigured from 1.73.0).
 			TrustedProxyConfiguration: fusionauth.SystemTrustedProxyConfiguration{
-				TrustPolicy: fusionauth.SystemTrustedProxyConfigurationPolicy_All,
-				Trusted:     []string{},
+				Trusted: []string{},
 			},
 			UsageDataConfiguration: fusionauth.UsageDataConfiguration{
 				Enableable: fusionauth.Enableable{
