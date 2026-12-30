@@ -51,6 +51,8 @@ resource "fusionauth_application" "Forum" {
     logout_behavior               = "AllApplications"
     logout_url                    = "http://www.example.com/logout"
     require_client_authentication = false
+    scope_handling_policy         = "Strict"
+    unknown_scope_policy          = "Reject"
     provided_scope_policy {
       address {
         enabled = false
@@ -237,11 +239,11 @@ resource "fusionauth_application" "example" {
     * `ThirdParty` - The application is external to the authorization server. Users will be prompted to consent to requested OAuth scopes based on the application object’s `oauthConfiguration.consentMode` value. Note: An Essentials or Enterprise plan is required to utilize third-party applications.
   * `require_client_authentication` - (Optional) Determines if the OAuth 2.0 Token endpoint requires client authentication. If this is enabled, the client must provide client credentials when using the Token endpoint. The client_id and client_secret may be provided using a Basic Authorization HTTP header, or by sending these parameters in the request body using POST data.
   * `require_registration` - (Optional) When enabled the user will be required to be registered, or complete registration before redirecting to the configured callback in the authorization code grant or the implicit grant. This configuration does not currently apply to any other grant.
-  * `unknown_scope_policy` Controls the policy for handling unknown scopes on an OAuth request. The possible values are:
+  * `unknown_scope_policy` - (Required) Controls the policy for handling unknown scopes on an OAuth request. The possible values are:
     * `Allow` - Unknown scopes will be allowed on the request, passed through the OAuth workflow, and written to the resulting tokens without consent.
     * `Remove` - Unknown scopes will be removed from the OAuth workflow, but the workflow will proceed without them.
     * `Reject` - Unknown scopes will be rejected and cause the OAuth workflow to fail with an error.
-  * `scope_handling_policy` Controls the policy for handling of OAuth scopes when populating JWTs and the UserInfo response. The possible values are:
+  * `scope_handling_policy` - (Required) Controls the policy for handling of OAuth scopes when populating JWTs and the UserInfo response. The possible values are:
     * `Compatibility` - OAuth workflows will populate JWT and UserInfo claims in a manner compatible with versions of FusionAuth before version 1.50.0.
     * `Strict` - OAuth workflows will populate token and UserInfo claims according to the OpenID Connect 1.0 specification based on requested and consented scopes.
 * `passwordless_configuration_enabled` - (Optional, Deprecated) Determines if passwordless login is enabled for this application. This parameter has been deprecated in favor of the more robust `passwordless_configuration` block. Please use that block to configure passwordless login for this application.
